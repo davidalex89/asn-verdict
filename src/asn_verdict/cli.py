@@ -31,6 +31,8 @@ def build_parser():
     parser.add_argument("--no-ptr", action="store_true", help="skip reverse DNS lookups")
     parser.add_argument("--no-relay", action="store_true",
                         help="skip the Apple Private Relay check (avoids the 12 MB download)")
+    parser.add_argument("--no-cloud", action="store_true",
+                        help="skip the cloud providers' published range lists")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
@@ -110,7 +112,8 @@ def main(argv=None, sources=None, out=None, err=None, stdin=None):
         print("asn-verdict: give at least one ASN or IP (or -f FILE)", file=err)
         return 2
     report = run(targets, sources=sources or Sources(),
-                 use_ptr=not args.no_ptr, use_relay=not args.no_relay)
+                 use_ptr=not args.no_ptr, use_relay=not args.no_relay,
+                 use_cloud=not args.no_cloud)
     if args.json:
         json.dump({"results": [r.to_dict() for r in report.results], "notes": report.notes},
                   out, indent=2)

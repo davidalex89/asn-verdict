@@ -7,7 +7,9 @@ use public DNS resolver addresses (8.8.8.8, 9.9.9.9, 1.1.1.1, and
 is invented and does not describe their real owners.
 """
 
-from asn_verdict.sources.apple_relay import RelayList
+from asn_verdict.ranges import RangeSet
+from asn_verdict.sources import apple_relay
+from asn_verdict.sources.cloud import CloudRanges
 from asn_verdict.sources.cymru import AsnInfo, IpOrigin
 
 HOST_IP = "8.8.8.8"        # stands in for a hosting customer address
@@ -65,4 +67,9 @@ def reverse(ips):
 
 
 def relay():
-    return RelayList.from_csv(RELAY_CSV), "test list"
+    return apple_relay.parse(RELAY_CSV), "test list"
+
+
+def cloud():
+    # The hosting stand-in address is inside an invented cloud provider's ranges.
+    return CloudRanges([("Example Cloud", RangeSet([f"{HOST_IP}/32"]))]), []

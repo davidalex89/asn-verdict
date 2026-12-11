@@ -53,7 +53,7 @@ asn-verdict --table AS24940 AS7922 AS13335     # one line each, no evidence
 asn-verdict --json 203.0.113.7                 # machine-readable
 asn-verdict -f candidates.txt                  # one ASN or IP per line; # comments allowed
 cat candidates.txt | asn-verdict -f -
-asn-verdict --no-relay --no-ptr AS64500        # skip the relay list and reverse DNS
+asn-verdict --no-relay --no-cloud --no-ptr AS64500   # skip the downloads and reverse DNS
 ```
 
 Targets can be `AS15169`, `15169`, an IPv4 address or an IPv6 address.
@@ -64,6 +64,8 @@ Each piece of evidence votes `hosting`, `isp`, or nothing, with a weight:
 
 | Evidence | Applies to | Vote |
 |---|---|---|
+| Address is in a cloud provider's own published ranges (Amazon EC2, Google Cloud, Oracle Cloud, DigitalOcean, Vultr, Linode) | IP | hosting 4 |
+| ASN originates one of those providers' published ranges | ASN | hosting 3 |
 | Reverse DNS name matches a hosting provider's domain (e.g. `your-server.de`, `compute.amazonaws.com`) or a word like `vps` or `dedicated` | IP | hosting 3 |
 | Reverse DNS name matches a consumer ISP or mobile domain, or a word like `dsl`, `pool`, `dyn`, `cable` | IP | isp 3 |
 | PeeringDB type "Content" | ASN | hosting 2 |
@@ -95,6 +97,7 @@ though the network itself is hosting.
 | [Team Cymru IP-to-ASN](https://team-cymru.com/ip-asn-mapping) | IP to ASN, prefix, registered name | One bulk WHOIS query per run (TCP 43). Free community service. |
 | [PeeringDB](https://www.peeringdb.com/) | Network type and traffic ratio | Self-reported by each network. Queried in batches; anonymous API allows about 20 requests a minute. Kept in memory only, never written to disk, per the [PeeringDB AUP](https://www.peeringdb.com/aup). |
 | [Apple Private Relay egress list](https://mask-api.icloud.com/egress-ip-ranges.csv) | Relay check | About 12 MB. Cached in `~/.cache/asn-verdict/` (or `$XDG_CACHE_HOME`, or `$ASN_VERDICT_CACHE`) and refreshed daily. |
+| Cloud providers' published ranges: [Amazon](https://ip-ranges.amazonaws.com/ip-ranges.json) (EC2 entries only), [Google Cloud](https://www.gstatic.com/ipranges/cloud.json), [Oracle](https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json), and the geofeeds of [DigitalOcean](https://digitalocean.com/geo/google.csv), [Vultr](https://geofeed.constant.com/?text) and [Linode](https://geoip.linode.com/) | Cloud check | About 3.4 MB together. Cached and refreshed daily like the relay list. A provider whose list fails to download is skipped and named in the output. |
 | Your system's DNS resolver | Reverse DNS names | Standard PTR lookups. |
 
 **What leaves your machine.** Every IP and ASN you look up is sent to Team
@@ -107,10 +110,10 @@ nothing else.
 
 `scripts/check_known_cases.py` runs 39 well-known networks (19 hosting and
 cloud providers, 20 ISPs and mobile carriers) through the tool, using ASN
-evidence only. On 2026-12-10 it got 31 right, called 8 `unclear`, and got
-none wrong. The unclear ones were Amazon (two ASNs), M247, FranTech, Vultr,
-Verizon's backbone and wireless ASNs, and BSNL, all networks whose PeeringDB
-record and name say little.
+evidence only. On 2026-12-10 it got 34 right, called 5 `unclear`, and got
+none wrong. The unclear ones were M247, FranTech, Verizon's backbone and
+wireless ASNs, and BSNL, all networks whose PeeringDB record and name say
+little.
 
 Small hosting companies are where it is weakest. Many have no PeeringDB
 record and a name like "Example LLC", so expect `unclear` for them. Looking
@@ -122,6 +125,11 @@ settles it.
 - One label per ASN is a simplification. Some ASNs carry both hosting and
   consumer traffic.
 - PeeringDB data is self-reported, and some networks misstate their type.
+- The cloud ASN list (which ASNs originate each provider's published
+  ranges) was built on 2026-12-10 from a sample of 150 ranges per provider.
+  Google's main ASNs, which also carry Google's own services and crawler,
+  are deliberately not on it. Microsoft Azure is not covered: it publishes
+  its ranges only through a download page whose URL changes.
 - The list of networks that carry Apple Private Relay traffic was checked
   on 2026-12-10 by mapping a random sample of 600 of Apple's 285,209 ranges
   to their ASNs. All 600 fell in the four networks above. Apple can add
