@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from asn_verdict import cli, rules
-from asn_verdict.http import SourceError
+from asn_verdict.net import SourceError
 from asn_verdict.lookup import Sources, parse_target, run
 
 from . import fakes

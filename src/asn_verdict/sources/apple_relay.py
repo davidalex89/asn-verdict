@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import http
+from .. import net
 
 URL = "https://mask-api.icloud.com/egress-ip-ranges.csv"
 CACHE_NAME = "apple-relay-egress.csv"
@@ -77,7 +77,7 @@ def default_cache_dir():
 def load(cache_dir=None, max_age=MAX_AGE, fetch=None, now=None):
     """Return (RelayList, note). Uses the cache when fresh; falls back to a
     stale cache if the download fails; raises SourceError if there is neither."""
-    fetch = fetch or http.get
+    fetch = fetch or net.get
     now = time.time() if now is None else now
     cache = Path(cache_dir or default_cache_dir()) / CACHE_NAME
     age = now - cache.stat().st_mtime if cache.exists() else None
@@ -85,14 +85,14 @@ def load(cache_dir=None, max_age=MAX_AGE, fetch=None, now=None):
         return RelayList.from_csv(cache.read_text()), f"cached list, {_hours(age)} old"
     try:
         body = fetch(URL)
-    except http.SourceError as exc:
+    except net.SourceError as exc:
         if age is not None:
             return RelayList.from_csv(cache.read_text()), f"download failed ({exc}); using cached list {_hours(age)} old"
         raise
     text = body.decode("utf-8", errors="replace")
     relay = RelayList.from_csv(text)
     if len(relay) == 0:
-        raise http.SourceError("Apple relay list downloaded but contained no ranges")
+        raise net.SourceError("Apple relay list downloaded but contained no ranges")
     _write_atomic(cache, text)
     return relay, "downloaded fresh list"
 

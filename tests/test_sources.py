@@ -4,7 +4,7 @@ import time
 import unittest
 from pathlib import Path
 
-from asn_verdict.http import SourceError
+from asn_verdict.net import SourceError
 from asn_verdict.sources import apple_relay, cymru, names, peeringdb, ptr
 
 # A bulk response in Team Cymru's verbose format, written by hand.

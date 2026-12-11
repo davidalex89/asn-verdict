@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import rules
-from .http import SourceError
+from .net import SourceError
 from .sources import apple_relay, cymru, peeringdb, ptr
 
 ASN_RE = re.compile(r"^(?:AS)?(\d{1,10})$", re.IGNORECASE)

@@ -8,7 +8,7 @@ https://team-cymru.com/ip-asn-mapping
 import socket
 from dataclasses import dataclass
 
-from ..http import SourceError
+from ..net import SourceError
 
 HOST = "whois.cymru.com"
 PORT = 43
