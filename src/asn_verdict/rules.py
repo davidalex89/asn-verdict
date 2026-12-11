@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from .sources import names as name_rules
 from .sources import peeringdb, ptr
 from .sources.apple_relay import RELAY_OPERATOR_ASNS
+from .sources.cloud import CLOUD_ASNS
 
 HOSTING, ISP, RELAY, UNCLEAR = "hosting", "isp/mobile", "privacy-relay", "unclear"
 MIN_SCORE = 2
@@ -49,6 +50,9 @@ PDB_RATIO_VOTES = {
 }
 PTR_WEIGHT = 3
 NAME_WEIGHT = 2
+# A provider's own list of its cloud ranges is the strongest hosting evidence.
+CLOUD_IP_WEIGHT = 4
+CLOUD_ASN_WEIGHT = 3
 
 
 @dataclass
@@ -79,7 +83,7 @@ class Result:
 
 
 def evaluate(result, cymru_name=None, pdb_record=None, ptr_name=None,
-             ptr_checked=False, in_relay=None):
+             ptr_checked=False, in_relay=None, cloud_provider=None, cloud_checked=False):
     """Fill in result.signals, verdict and cautions from the gathered data."""
     signals = result.signals
 
@@ -87,6 +91,16 @@ def evaluate(result, cymru_name=None, pdb_record=None, ptr_name=None,
         signals.append(Signal("apple-relay", "address is in Apple's Private Relay egress list"))
     elif in_relay is False:
         signals.append(Signal("apple-relay", "address is not in Apple's Private Relay egress list"))
+
+    if cloud_provider:
+        signals.append(Signal("cloud-ranges", f"address is in {cloud_provider}'s published ranges",
+                              "hosting", CLOUD_IP_WEIGHT))
+    elif cloud_checked:
+        signals.append(Signal("cloud-ranges", "address is in no listed cloud provider's published ranges"))
+    if result.asn in CLOUD_ASNS:
+        signals.append(Signal("cloud-ranges",
+                              f"AS{result.asn} originates {CLOUD_ASNS[result.asn]}'s published ranges",
+                              "hosting", CLOUD_ASN_WEIGHT))
 
     if ptr_checked:
         vote, reason = ptr.classify(ptr_name)

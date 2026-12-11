@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import time
@@ -5,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from asn_verdict.net import SourceError
-from asn_verdict.sources import apple_relay, cymru, names, peeringdb, ptr
+from asn_verdict.sources import apple_relay, cloud, cymru, names, peeringdb, ptr
 
 # A bulk response in Team Cymru's verbose format, written by hand.
 CYMRU_RESPONSE = """Bulk mode; whois.cymru.com [2026-12-10 00:00:00 +0000]
@@ -151,7 +152,7 @@ class AppleRelayTests(unittest.TestCase):
            "garbage line\n\n")
 
     def test_contains(self):
-        relay = apple_relay.RelayList.from_csv(self.CSV)
+        relay = apple_relay.parse(self.CSV)
         self.assertTrue(relay.contains("192.0.2.200"))
         self.assertTrue(relay.contains("198.51.100.7"))
         self.assertFalse(relay.contains("198.51.100.8"))
@@ -160,7 +161,7 @@ class AppleRelayTests(unittest.TestCase):
         self.assertFalse(relay.contains("2001:db8:2::1"))
 
     def test_adjacent_ranges_merge(self):
-        relay = apple_relay.RelayList.from_csv(self.CSV)
+        relay = apple_relay.parse(self.CSV)
         self.assertEqual(len(relay), 3)
 
     def test_cache_fresh_stale_and_fallback(self):
@@ -172,7 +173,7 @@ class AppleRelayTests(unittest.TestCase):
                 return self.CSV.encode()
 
             relay, note = apple_relay.load(cache_dir=tmp, fetch=fetch, now=1_000_000)
-            self.assertEqual(note, "downloaded fresh list")
+            self.assertEqual(note, "downloaded fresh")
             self.assertTrue(relay.contains("198.51.100.7"))
             cache = Path(tmp) / apple_relay.CACHE_NAME
             os.utime(cache, (1_000_000, 1_000_000))
@@ -201,6 +202,75 @@ class AppleRelayTests(unittest.TestCase):
             with self.assertRaises(SourceError):
                 apple_relay.load(cache_dir=tmp, fetch=lambda url: b"<html>oops</html>")
             self.assertFalse((Path(tmp) / apple_relay.CACHE_NAME).exists())
+
+
+
+# Hand-written stand-ins in each provider's published format.
+AWS_JSON = json.dumps({
+    "prefixes": [{"ip_prefix": "192.0.2.0/25", "service": "EC2"},
+                 {"ip_prefix": "192.0.2.128/25", "service": "CLOUDFRONT"}],
+    "ipv6_prefixes": [{"ipv6_prefix": "2001:db8:a::/48", "service": "EC2"}],
+})
+GCP_JSON = json.dumps({"prefixes": [{"ipv4Prefix": "198.51.100.0/26"}, {"ipv6Prefix": "2001:db8:b::/48"}]})
+ORACLE_JSON = json.dumps({"regions": [{"region": "x", "cidrs": [{"cidr": "198.51.100.64/26"}]}]})
+GEOFEED = "# geofeed\n203.0.113.0/26,US,US-NJ,Example,\n203.0.113.64/26\n"
+
+
+class CloudTests(unittest.TestCase):
+    def fetcher(self, broken=()):
+        bodies = {
+            "https://ip-ranges.amazonaws.com/ip-ranges.json": AWS_JSON,
+            "https://www.gstatic.com/ipranges/cloud.json": GCP_JSON,
+            "https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json": ORACLE_JSON,
+        }
+
+        def fetch(url):
+            if any(b in url for b in broken):
+                raise SourceError("down")
+            return bodies.get(url, GEOFEED).encode()
+
+        return fetch
+
+    def test_parsers(self):
+        self.assertEqual(cloud._aws(AWS_JSON), ["192.0.2.0/25", "2001:db8:a::/48"])
+        self.assertEqual(cloud._gcp(GCP_JSON), ["198.51.100.0/26", "2001:db8:b::/48"])
+        self.assertEqual(cloud._oracle(ORACLE_JSON), ["198.51.100.64/26"])
+        self.assertEqual(cloud._geofeed(GEOFEED), ["203.0.113.0/26", "203.0.113.64/26"])
+
+    def test_provider_of(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ranges, notes = cloud.load(cache_dir=tmp, fetch=self.fetcher())
+        self.assertEqual(ranges.provider_of("192.0.2.5"), "Amazon EC2")
+        self.assertIsNone(ranges.provider_of("192.0.2.200"))  # CloudFront, not EC2
+        self.assertEqual(ranges.provider_of("2001:db8:b::1"), "Google Cloud")
+        self.assertEqual(ranges.provider_of("198.51.100.70"), "Oracle Cloud")
+        self.assertEqual(ranges.provider_of("203.0.113.70"), "DigitalOcean")  # first geofeed wins
+        self.assertIsNone(ranges.provider_of("203.0.113.200"))
+        self.assertEqual(len(notes), len(cloud.PROVIDERS))
+
+    def test_one_provider_down_is_noted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ranges, notes = cloud.load(cache_dir=tmp, fetch=self.fetcher(broken=("amazonaws",)))
+        self.assertIsNone(ranges.provider_of("192.0.2.5"))
+        self.assertTrue(any("Amazon EC2" in n and "unavailable" in n for n in notes))
+
+    def test_all_down_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SourceError):
+                cloud.load(cache_dir=tmp, fetch=self.fetcher(broken=("https",)))
+
+    def test_bad_json_is_not_cached(self):
+        def fetch(url):
+            return b"<html>" if "amazonaws" in url else GEOFEED.encode()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            _, notes = cloud.load(cache_dir=tmp, fetch=fetch)
+            self.assertFalse((Path(tmp) / "cloud-aws.json").exists())
+        self.assertTrue(any("Amazon EC2" in n for n in notes))
+
+    def test_cloud_asns_name_listed_providers(self):
+        providers = {p[0] for p in cloud.PROVIDERS}
+        self.assertLessEqual(set(cloud.CLOUD_ASNS.values()), providers)
 
 
 if __name__ == "__main__":

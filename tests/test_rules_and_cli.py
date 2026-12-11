@@ -10,7 +10,7 @@ from asn_verdict.lookup import Sources, parse_target, run
 from . import fakes
 
 FAKE_SOURCES = Sources(cymru=fakes.cymru, peeringdb=fakes.peeringdb,
-                       reverse=fakes.reverse, relay=fakes.relay)
+                       reverse=fakes.reverse, relay=fakes.relay, cloud=fakes.cloud)
 
 
 def by_target(report):
@@ -80,6 +80,17 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(r.do_not_block)
         self.assertTrue(any("Private Relay" in c for c in r.cautions))
 
+    def test_cloud_asn_alone_is_hosting(self):
+        r = self.evaluate(asn=16509)
+        self.assertEqual(r.verdict, rules.HOSTING)
+        self.assertTrue(any("Amazon EC2" in s.detail for s in r.signals))
+
+    def test_cloud_address_outweighs_isp_claims(self):
+        r = self.evaluate(pdb_record={"info_types": ["Cable/DSL/ISP"], "info_ratio": "Balanced"},
+                          cloud_provider="Example Cloud", cloud_checked=True)
+        self.assertEqual(r.score, {"hosting": 4, "isp": 2})
+        self.assertEqual(r.verdict, rules.HOSTING)
+
     def test_empty_peeringdb_record_says_so(self):
         r = self.evaluate(pdb_record={"info_types": [], "info_ratio": "Not Disclosed"})
         self.assertTrue(any("no type" in s.detail for s in r.signals))
@@ -91,7 +102,8 @@ class RunTests(unittest.TestCase):
                                              f"AS{fakes.LIAR_ASN}", f"AS{fakes.EMPTY_ASN}")]
         results = by_target(run(targets, sources=FAKE_SOURCES))
         self.assertEqual(results[fakes.HOST_IP].verdict, rules.HOSTING)
-        self.assertEqual(results[fakes.HOST_IP].score["hosting"], 8)  # ptr 3 + Content 2 + outbound 1 + name 2
+        # cloud range 4 + ptr 3 + Content 2 + outbound 1 + name 2
+        self.assertEqual(results[fakes.HOST_IP].score["hosting"], 12)
         self.assertEqual(results[fakes.HOME_IP].verdict, rules.ISP)
         self.assertEqual(results[fakes.RELAY_IP].verdict, rules.RELAY)
         self.assertEqual(results[f"AS{fakes.LIAR_ASN}"].verdict, rules.HOSTING)
@@ -104,7 +116,8 @@ class RunTests(unittest.TestCase):
 
         sources = Sources(cymru=cymru, peeringdb=fakes.peeringdb,
                           reverse=lambda ips: self.fail("reverse called"),
-                          relay=lambda: self.fail("relay called"))
+                          relay=lambda: self.fail("relay called"),
+                          cloud=lambda: self.fail("cloud called"))
         result = run([parse_target("10.0.0.1")], sources=sources).results[0]
         self.assertIn("not a public address", result.errors[0])
 
@@ -117,11 +130,13 @@ class RunTests(unittest.TestCase):
         def down(*args):
             raise SourceError("down")
 
-        sources = Sources(cymru=fakes.cymru, peeringdb=down, reverse=fakes.reverse, relay=down)
+        sources = Sources(cymru=fakes.cymru, peeringdb=down, reverse=fakes.reverse, relay=down,
+                          cloud=down)
         report = run([parse_target(fakes.HOST_IP)], sources=sources)
         result = report.results[0]
         self.assertIn("peeringdb unavailable", result.errors)
         self.assertIn("apple-relay unavailable", result.errors)
+        self.assertIn("cloud-ranges unavailable", result.errors)
         # The PTR name alone still carries the hosting verdict.
         self.assertEqual(result.verdict, rules.HOSTING)
         self.assertTrue(any("peeringdb unavailable: down" in n for n in report.notes))
@@ -129,10 +144,12 @@ class RunTests(unittest.TestCase):
     def test_skip_flags(self):
         sources = Sources(cymru=fakes.cymru, peeringdb=fakes.peeringdb,
                           reverse=lambda ips: self.fail("reverse called"),
-                          relay=lambda: self.fail("relay called"))
+                          relay=lambda: self.fail("relay called"),
+                          cloud=lambda: self.fail("cloud called"))
         result = run([parse_target(fakes.HOST_IP)], sources=sources,
-                     use_ptr=False, use_relay=False).results[0]
-        self.assertFalse(any(s.source in ("reverse-dns", "apple-relay") for s in result.signals))
+                     use_ptr=False, use_relay=False, use_cloud=False).results[0]
+        self.assertFalse(any(s.source in ("reverse-dns", "apple-relay", "cloud-ranges")
+                             for s in result.signals))
 
     def test_duplicates_collapse(self):
         targets = [parse_target("AS64500"), parse_target("64500")]
