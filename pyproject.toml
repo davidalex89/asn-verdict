@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "asn-verdict"
+dynamic = ["version"]
+description = "Say whether an ASN or IP is hosting, ISP/mobile, or Apple Private Relay, with the evidence."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Programming Language :: Python :: 3",
+    "Topic :: Internet",
+    "Topic :: Security",
+]
+
+[project.scripts]
+asn-verdict = "asn_verdict.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "asn_verdict.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
