@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.coverage
+# Lookup lists and outputs stay local. Never commit traffic logs, firewall
+# exports, or anything else that came from a real deployment.
+*.log
+*.csv
+*.tsv
+*.jsonl
+local/
