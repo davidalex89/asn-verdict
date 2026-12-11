@@ -1,5 +1,5 @@
 import unittest
-from unittest import mock
+import unittest.mock
 
 from asn_verdict import net
 
@@ -40,7 +40,7 @@ def fake_connection(routes, log):
 class GetTests(unittest.TestCase):
     def run_get(self, routes, url, **kwargs):
         log = []
-        with mock.patch.object(net, "_connection_class", fake_connection(routes, log)):
+        with unittest.mock.patch.object(net, "_connection_class", fake_connection(routes, log)):
             return net.get(url, **kwargs), log
 
     def test_refuses_non_https(self):
@@ -103,7 +103,7 @@ class GetTests(unittest.TestCase):
             def close(self):
                 pass
 
-        with mock.patch.object(net, "_connection_class", Broken):
+        with unittest.mock.patch.object(net, "_connection_class", Broken):
             with self.assertRaisesRegex(net.SourceError, "could not reach"):
                 net.get("https://example.com/")
 
@@ -111,7 +111,7 @@ class GetTests(unittest.TestCase):
         routes = {("example.com", "/j"): FakeResponse(200, b'{"a": 1}'),
                   ("example.com", "/bad"): FakeResponse(200, b"<html>")}
         log = []
-        with mock.patch.object(net, "_connection_class", fake_connection(routes, log)):
+        with unittest.mock.patch.object(net, "_connection_class", fake_connection(routes, log)):
             self.assertEqual(net.get_json("https://example.com/j"), {"a": 1})
             with self.assertRaisesRegex(net.SourceError, "invalid JSON"):
                 net.get_json("https://example.com/bad")
