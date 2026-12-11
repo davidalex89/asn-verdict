@@ -270,7 +270,7 @@ class CloudTests(unittest.TestCase):
 
     def test_cloud_asns_name_listed_providers(self):
         providers = {p[0] for p in cloud.PROVIDERS}
-        self.assertTrue(set(cloud.CLOUD_ASNS.values()) <= providers)
+        self.assertLessEqual(set(cloud.CLOUD_ASNS.values()), providers)
 
 
 if __name__ == "__main__":
